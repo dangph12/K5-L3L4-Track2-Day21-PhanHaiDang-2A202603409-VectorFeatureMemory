@@ -33,11 +33,13 @@ Vì sao SLO đặt trên p99 chứ không phải trung bình: Độ trễ DB có
 
 | engine | `--opt` | build (s) | dung lượng (MB) | RAM (MB) | `--set` rẻ nhất đạt recall ≥ 0,90 | recall | QPS |
 |---|---|---:|---:|---:|---|---:|---:|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| pg-hnsw | mặc định | 95.2 | 371.1 | 838.9 | ef_search=20 | 0.9103 | 1250.2 |
+| pg-vchordrq | mặc định | 25.1 | 394.4 | 876.5 | probes=10 | 0.9047 | 484.2 |
+| qd-int8 | mặc định | 28.5 | 755.0 | 802.2 | ef=32 | 0.9085 | 672.9 |
 
 VectorChord so với HNSW (thời gian build và cái giá phải trả): _(điền)_. `halfvec` giảm dung lượng bao nhiêu, và vì sao QPS có thể tăng: _(điền)_
 
-**B2.** Ba lần chạy lại cùng một điểm (cấu hình: _(điền)_): QPS _(điền)_, recall _(điền)_. Khác biệt tối thiểu đáng tin giữa hai cấu hình: _(điền)_
+**B2.** Ba lần chạy lại cùng một điểm (cấu hình: qd-int8, ef=64: QPS 1086.5/1063.5/965.1, recall 0.9545. Khác biệt tối thiểu đáng tin giữa hai cấu hình: _(điền)_
 
 **B3.** Bảng PaySim (`results/fraud.csv`):
 
