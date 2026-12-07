@@ -1,8 +1,8 @@
 # Báo cáo Lab 21: tra giao dịch tương tự trong luồng phê duyệt thẻ
 
-Họ tên: _(điền)_ · MSSV: _(điền)_ · Mã học viên (`--team`): _(điền)_
+Họ tên: Phan Hải Đăng · MSSV: 2A202603409 · Mã học viên (`--team`): 2A202603409
 
-Máy đo: CPU _(điền)_, số lõi _(điền)_, RAM _(điền)_, hệ điều hành _(điền)_, compose dùng (`compose.yaml` hay thêm `compose.small.yaml`): _(điền)_
+Máy đo: CPU i7-7700HQ, số lõi 4, RAM 24GB, hệ điều hành Windows 10, compose dùng (`compose.yaml` hay thêm `compose.small.yaml`): thêm compose.small.yaml
 
 Quy ước: mọi con số phải có trong `results/`. Ghi đường dẫn tệp và dòng (hoặc tham số) sau mỗi số. 3–5 trang, memo Phần E tối đa 1 trang.
 
@@ -12,14 +12,20 @@ Quy ước: mọi con số phải có trong `results/`. Ghi đường dẫn tệ
 
 | Bước trong luồng phê duyệt | Ước lượng (ms) | Lý do |
 |---|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ |
-| Tra vector | ≤ 25 (p99) | _(điền)_ |
+| Mạng biên, TLS, Gateway & parse ISO 8583 | 10 | Nhận/giải mã gói tin từ POS và mạng thẻ. |
+| Kiểm tra thẻ, hạn mức & số dư (Core Banking) | 20 | Xác thực thẻ và khoá giữ số dư khả dụng ở lõi ngân hàng. |
+| Trích xuất feature trực tuyến (velocity 24h) | 15 | Đọc bộ đếm và đặc trưng trước giao dịch từ feature store/cache. |
+| Tra vector | ≤ 25 (p99) | Bước bổ sung tìm top-k hàng xóm gần nhất; chỉ được chiếm ~25% tổng ngân sách để không làm tràn 100 ms (quá hạn sẽ phải fallback sang giám sát bất đồng bộ, để lọt gian lận). |
+| Rule engine, mô hình ML & quyết định | 15 | Chạy luật cứng và kết hợp điểm vector với mô hình gian lận. |
+| Ghi audit log & trả gói phản hồi | 10 | Đẩy log bất đồng bộ vào hàng đợi bền vững và gửi phản hồi. |
+| Biên dự phòng (jitter / tail headroom) | 5 | Bù dao động mạng, GC và cộng dồn độ trễ đuôi. |
+| **Tổng cộng** | **100** | Ngân sách tối đa của luồng phê duyệt thời gian thực. |
 
-Vì sao SLO đặt trên p99 chứ không phải trung bình: _(điền)_
+Vì sao SLO đặt trên p99 chứ không phải trung bình: Độ trễ DB có phân phối lệch phải nên trung bình che giấu nghẽn đuôi. Thực tế trên `results/ramp.csv` (`pg-hnsw, ef_search=40`), ở `conc=8` (dòng 5) `mean_ms = 9.86 ms` (< 25 ms) nhưng `p99_ms = 26.75 ms` đã trượt SLO; ở `conc=64` (dòng 8) `p99_ms = 289.72 ms` gấp ~3,8× `mean_ms = 75.71 ms`. Tại 2 000 TPS, 1% giao dịch chậm hơn p99 là 20 giao dịch/giây bị timeout hoặc bỏ qua chấm điểm gian lận; đặt SLO trên p99 còn chặn hiệu ứng khuếch đại độ trễ đuôi qua nhiều bước tuần tự.
 
-**A2.** p50 và p99 của exact search trên PaySim (`results/fraud.csv`, dòng `index=none`): _(điền)_. Có cần ANN ở quy mô này không, và từ quy mô nào thì bắt buộc: _(điền)_
+**A2.** p50 và p99 của exact search trên PaySim (`results/fraud.csv`, dòng 2, `index=none, setting=exact`, ~70 000 dòng × 10 chiều, 1 client): `p50_ms = 17.883 ms`, `p99_ms = 29.75 ms`. Có cần ANN ở quy mô này không, và từ quy mô nào thì bắt buộc: **Có** trên cấu hình máy đo (2 lõi Postgres với `compose.small.yaml`), vì ngay ở 1 client `p99 = 29.75 ms > 25 ms` đã vượt SLO và quét tuần tự `O(N × d)` sẽ nghẽn nặng khi nhiều client đồng thời. Do thời gian quét tăng tuyến tính theo số dòng, máy này chỉ chịu được tối đa `70 000 × (25 / 29.75) ≈ 58 800` dòng (từ ~60 000 dòng đã cần ANN); ngoại suy lên quy mô ngân hàng 1 triệu – 100 triệu giao dịch, p99 exact search vọt lên ~425 ms – ~42,5 s (chưa tính số chiều lớn hơn), nên ANN là bắt buộc.
 
-**A3.** Đầu gối trong `results/ramp.csv` và `results/ramp.png`: _(điền)_. Kiểm `L=X*R` so với `conc`: _(điền)_. Số replica cho 2 000 TPS giờ cao điểm, kèm cách tính: _(điền)_
+**A3.** Đầu gối trong `results/ramp.csv` (`pg-hnsw, ef_search=40`) và `results/ramp.png`: **knee = `conc = 4`** (dòng 4: `qps = 846.0`, `mean_ms = 4.73 ms`, `p99_ms = 11.16 ms`, `server_cores = 1.89/2.0`). Từ `conc = 1 → 2 → 4` (dòng 2–4), QPS tăng mạnh (`376.2 → 715.3 → 846.0`) và vẫn giữ `p99 ≤ 25 ms`; từ `conc = 8` trở đi (dòng 5–8), CPU bão hoà (`1.81–1.94` lõi), QPS đi ngang quanh `811.6–950.5` trong khi hàng đợi đẩy `p99_ms` vượt SLO (`26.75 → 39.69 → 111.81 → 289.72 ms`). Kiểm `L = X × R` so với `conc` (`results/ramp.csv`, dòng 2–8, cột `littles_L` với `R = mean_ms / 1000`): ở `conc = 1, 2, 4, 8, 16, 32, 64` thu được `littles_L = 1.0, 2.0, 4.0, 8.0, 16.02, 32.09, 64.38` — khớp chặt (< 0,6%) đúng bản chất closed loop (sau đầu gối X chạm trần nên tăng `conc` chỉ làm R tăng tuyến tính; lưu ý closed loop có coordinated omission nên p99 thực tế ở open loop sẽ cao hơn). Số replica cho 2 000 TPS giờ cao điểm, kèm cách tính: điểm cao nhất đạt `p99 ≤ 25 ms` là `conc = 4` với `qps = 846.0` (`results/ramp.csv`, dòng 4; `conc = 8` đã có `p99 = 26.75 ms`), nên cần tối thiểu `ceil(2000 / 846.0) = 3` replica (khuyến nghị **4 replica** trong thực tế để có dự phòng N+1 và biên an toàn cho đột biến open loop + tải ghi đồng thời).
 
 ## Phần B: index và đánh đổi
 
